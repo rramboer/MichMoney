@@ -1,14 +1,18 @@
 """Authentication functions for the API."""
-import flask
-import michmoney
+
+import hmac
 import secrets
+
 import bcrypt
-import datetime
+import flask
+
+import michmoney
 from michmoney.api.api_exceptions import InvalidUsage
+from michmoney.utils import format_eastern
 
 
 class Tier:
-    """Tier class."""
+    """Access tiers for API tokens."""
 
     class Free:
         """Free trial."""
@@ -50,11 +54,14 @@ class Tier:
 def api_account_info():
     """Return credentials information."""
     api_key = flask.request.headers.get("Authorization")
-    input_json = {}
-    username = ""
-    try:
-        input_json = flask.request.json
-    except Exception:
+
+    # Check the API key before looking at the requested username so that
+    # unauthenticated callers cannot probe which accounts exist.
+    if api_key is None:
+        raise InvalidUsage("Authorization Error. Missing API key.", status_code=403)
+
+    input_json = flask.request.get_json(silent=True)
+    if not isinstance(input_json, dict):
         raise InvalidUsage("Parse Error. Unable to parse request as JSON.")
     if "username" not in input_json:
         raise InvalidUsage("Parse Error. Username required.")
@@ -65,45 +72,33 @@ def api_account_info():
     connection = michmoney.model.get_db()
     cur = connection.execute("SELECT * FROM users WHERE username = ?", (username,))
     result_users = cur.fetchone()
-
-    # Check if username exists
-    if result_users is None:
-        raise InvalidUsage("Authorization Error. Invalid username.", status_code=401)
     cur = connection.execute("SELECT * FROM tokens WHERE owner = ?", (username,))
     result_tokens = cur.fetchone()
 
-    # Check if API key exists
-    if api_key is None:
-        raise InvalidUsage("Authorization Error. Missing API key.", status_code=403)
-
-    # Check if API key belongs to username
-    if result_tokens["token"] != api_key:
+    # Uniform 403 for unknown username, missing token row, or key mismatch to
+    # avoid confirming account existence to unauthorized callers.  Compare as
+    # bytes: hmac.compare_digest raises TypeError on a non-ASCII str (e.g. a
+    # non-ASCII Authorization header), which would leak as a 500 rather than 403.
+    if (
+        result_users is None
+        or result_tokens is None
+        or not hmac.compare_digest(result_tokens["token"].encode(), api_key.encode())
+    ):
         raise InvalidUsage("Authorization Error. Invalid API key.", status_code=403)
-
-    # Fetch expiration time and number of uses
-    uses = result_tokens["uses"]
-
-    created_et = (
-        datetime.datetime.strptime(result_users["created"], "%Y-%m-%d %H:%M:%S") - datetime.timedelta(hours=5)
-    ).strftime("%Y-%m-%d %I:%M %p") + " ET"
-
-    expiration_et = (
-        datetime.datetime.strptime(result_tokens["expires"], "%Y-%m-%d %H:%M:%S") - datetime.timedelta(hours=5)
-    ).strftime("%Y-%m-%d %I:%M %p") + " ET"
 
     output_json = {
         "username": result_users["username"],
         "email": result_users["email"],
-        "account_created": created_et,
-        "access_expires": expiration_et,
-        "optimizations_remaining": uses,
+        "account_created": format_eastern(result_users["created"]),
+        "access_expires": format_eastern(result_tokens["expires"]),
+        "optimizations_remaining": result_tokens["uses"],
         "api_key": api_key,
     }
 
     return flask.jsonify(output_json)
 
 
-def generate_api_key(owner: str, tier: Tier) -> str:
+def generate_api_key(owner: str, tier: type[Tier.Free]) -> str:
     """Generate a new API key and add it to the database."""
     api_key = secrets.token_urlsafe(16)
     connection = michmoney.model.get_db()
@@ -114,8 +109,12 @@ def generate_api_key(owner: str, tier: Tier) -> str:
     return api_key
 
 
-def check_api_key() -> bool:
-    """Check if API key is valid. Decrements API key and returns true if valid. Otherwise errors."""
+def check_api_key(charge: bool = True) -> bool:
+    """Check that the request's API key is valid; raise InvalidUsage otherwise.
+
+    When ``charge`` is true, one use is consumed atomically so concurrent
+    requests cannot both spend the same remaining use.
+    """
     api_key = flask.request.headers.get("Authorization")
     if api_key is None:
         raise InvalidUsage("No API key provided.", status_code=401)
@@ -135,19 +134,23 @@ def check_api_key() -> bool:
         raise InvalidUsage("Authorization Error. API key has expired.", status_code=403)
 
     # Check if API key has been used too many times
-    uses = result["uses"]
-    if uses == 0:
+    if result["uses"] == 0:
         raise InvalidUsage("Authorization Error. API key has run out of uses. ", status_code=403)
 
-    # Decrement uses by 1
-    connection.execute(
-        "UPDATE tokens SET uses = ? WHERE token = ?",
-        (
-            uses - 1,
-            api_key,
-        ),
-    )
+    if charge:
+        charge_api_key(api_key)
     return True
+
+
+def charge_api_key(api_key: str) -> None:
+    """Atomically consume one use from an API key."""
+    connection = michmoney.model.get_db()
+    cur = connection.execute(
+        "UPDATE tokens SET uses = uses - 1 WHERE token = ? AND uses > 0",
+        (api_key,),
+    )
+    if cur.rowcount == 0:
+        raise InvalidUsage("Authorization Error. API key has run out of uses. ", status_code=403)
 
 
 def hash_password(_password: str) -> str:
@@ -172,17 +175,11 @@ def check_user_exists(username: str) -> bool:
     """Return true if username exists."""
     connection = michmoney.model.get_db()
     cur = connection.execute("SELECT * FROM users WHERE username = ?", (username,))
-    result = cur.fetchone()
-    if result is None:
-        return False
-    return True
+    return cur.fetchone() is not None
 
 
 def check_email_exists(email: str) -> bool:
     """Return true if email exists."""
     connection = michmoney.model.get_db()
     cur = connection.execute("SELECT * FROM users WHERE email = ?", (email,))
-    result = cur.fetchone()
-    if result is None:
-        return False
-    return True
+    return cur.fetchone() is not None

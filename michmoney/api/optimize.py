@@ -1,37 +1,43 @@
 """API Portfolio Optimization."""
-import flask
-import michmoney
 
+import flask
 from pypfopt import expected_returns, risk_models
 from pypfopt.efficient_frontier import EfficientFrontier
-from michmoney.api.state import ApplicationState
+
+import michmoney
 from michmoney.api.api_exceptions import InvalidUsage
-from michmoney.api.auth import check_api_key
+from michmoney.api.auth import charge_api_key, check_api_key
+from michmoney.api.state import ApplicationState
+
+# Aliases like "top100" expand to the N largest tickers in the universe.
+TOP_N_ALIASES = {f"top{n}": n for n in (20, 50, 100, 200, 300, 400, 500)}
 
 
 class Optimization:
     def __init__(self) -> None:
         """Initialize optimization."""
-        check_api_key()
+        # Validate the API key up front, but only charge a use once the
+        # request input has been validated successfully.
+        check_api_key(charge=False)
         self.state = ApplicationState()
         self.set_defaults()
         self.parse_input()
+        charge_api_key(flask.request.headers.get("Authorization"))
         self.execute_optimization()
 
     def set_defaults(self) -> None:
         self.initial_cash = 0  # $0.00
         self.universe = self.state.TICKER_UNIVERSE[:500]  # Top 500 stocks by market cap.
         self.exclude_metrics = False  # Include metrics in output.
-        self.max_positions = -1  # Maximum number of stocks in portfolio. May overpwoer max_weight.
+        self.max_positions = -1  # Maximum number of stocks in portfolio. May overpower max_weight.
         self.max_weight = 1  # No weights higher than this. Can be ignored if max_positions is set.
         self.min_universal_weight = 0.00  # Every stock must have at least this weight.
         self.weight_threshold = 0.0005  # Ignore stocks with weights below this. May cause allocation < 100%.
 
     def parse_input(self) -> None:
         """Parse request as JSON."""
-        try:
-            self.input_json = flask.request.json
-        except Exception:
+        self.input_json = flask.request.get_json(silent=True)
+        if not isinstance(self.input_json, dict):
             raise InvalidUsage("Parse Error. Unable to parse request as JSON.")
         self.parse_initial_cash()
         self.parse_universe()
@@ -63,7 +69,7 @@ class Optimization:
                 self.max_positions = len(self.universe)
             if self.max_positions * self.max_weight < 1:
                 raise InvalidUsage(
-                    f"Infeasible. max_positions * max_weight must be greater than or equal to 1 for full allocation."
+                    "Infeasible. max_positions * max_weight must be greater than or equal to 1 for full allocation."
                 )
         if "min_universal_weight" in self.input_json["constraints"]:
             if not isinstance(self.input_json["constraints"]["min_universal_weight"], (int, float)):
@@ -103,34 +109,19 @@ class Optimization:
         unclean_universe = self.input_json["universe"]
         if len(unclean_universe) == 0:  # If empty universe, use default
             return
+        # Build a new list rather than mutating while iterating, so every
+        # element is validated (including ones following a "topN" alias).
+        expanded_universe = []
         for ticker in unclean_universe:
             if not isinstance(ticker, str):
                 raise InvalidUsage("Invalid universe. universe must be list of strings.")
-            if ticker.upper() not in self.state.TICKER_UNIVERSE:
-                if ticker == "top20":
-                    unclean_universe.remove(ticker)
-                    unclean_universe.extend(self.state.TICKER_UNIVERSE[:20])
-                elif ticker == "top50":
-                    unclean_universe.remove(ticker)
-                    unclean_universe.extend(self.state.TICKER_UNIVERSE[:50])
-                elif ticker == "top100":
-                    unclean_universe.remove(ticker)
-                    unclean_universe.extend(self.state.TICKER_UNIVERSE[:100])
-                elif ticker == "top200":
-                    unclean_universe.remove(ticker)
-                    unclean_universe.extend(self.state.TICKER_UNIVERSE[:200])
-                elif ticker == "top300":
-                    unclean_universe.remove(ticker)
-                    unclean_universe.extend(self.state.TICKER_UNIVERSE[:300])
-                elif ticker == "top400":
-                    unclean_universe.remove(ticker)
-                    unclean_universe.extend(self.state.TICKER_UNIVERSE[:400])
-                elif ticker == "top500":
-                    unclean_universe.remove(ticker)
-                    unclean_universe.extend(self.state.TICKER_UNIVERSE[:500])
-                else:
-                    raise InvalidUsage(f"Invalid symbol in universe: {ticker}.")
-        self.universe = [s.upper() for s in unclean_universe]
+            if ticker.upper() in self.state.TICKER_UNIVERSE:
+                expanded_universe.append(ticker)
+            elif ticker in TOP_N_ALIASES:
+                expanded_universe.extend(self.state.TICKER_UNIVERSE[: TOP_N_ALIASES[ticker]])
+            else:
+                raise InvalidUsage(f"Invalid symbol in universe: {ticker}.")
+        self.universe = [s.upper() for s in expanded_universe]
         self.universe = list(dict.fromkeys(self.universe))
 
     def parse_initial_holdings(self) -> None:
@@ -181,8 +172,9 @@ class Optimization:
                 if v == 0:
                     del cleaned_weights[k]
 
-        except Exception as e:
-            raise InvalidUsage(f"Optimization Error. Check your inputs and constraints. Infeasible.")
+        except Exception as exc:
+            michmoney.app.logger.exception("Optimization failed for universe=%s", self.universe)
+            raise InvalidUsage("Optimization Error. Check your inputs and constraints. Infeasible.") from exc
 
         # Construct output
         output = {}
@@ -193,7 +185,7 @@ class Optimization:
                 "value": round(weight * total_investment, 2),
                 "percent_weight": round(weight * 100, 2),
             }
-        if self.exclude_metrics == False:
+        if not self.exclude_metrics:
             metrics = ef.portfolio_performance()
             output["metrics"] = {
                 "portfolio_value": round(total_investment, 2),
@@ -207,5 +199,5 @@ class Optimization:
 
 @michmoney.app.route("/api/optimize/", methods=["POST"])
 def optimize():
-    """Execute Optimization"""
+    """Execute Optimization."""
     return Optimization().output

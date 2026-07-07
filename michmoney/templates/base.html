@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="{{ url_for('static', filename='img/logo.png') }}" type="image/png">
+    <title>{% block title %}MichMoney{% endblock %}</title>
+    {% block head_extra %}{% endblock %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/output.css') }}">
+</head>
+
+<body class="{% block body_class %}bg-gray-dark{% endblock %}">
+    {% block content %}{% endblock %}
+
+    <footer class="w-[90%] h-10 mx-auto">
+        <div class="text-center py-12">
+            <p class="text-white mb-2">&copy; 2024 MichMoney. All rights reserved.</p>
+            <p class="text-xs mx-auto" style="max-width: 1017px; color: gray;">
+                The calculations and information on this site are for educational
+                purposes only and are not investment advice. Calculations are estimates and do not account for all
+                market conditions. Nothing contained on this site constitutes a solicitation, recommendation,
+                or offer to buy or sell any financial instruments. Stock
+                recommendations presented on this site do not represent the opinions of MichMoney on whether to buy,
+                sell or hold shares of a particular stock. Past stock performance is no
+                guarantee of future price performance.
+            </p>
+        </div>
+    </footer>
+    {% block scripts %}{% endblock %}
+</body>
+
+</html>

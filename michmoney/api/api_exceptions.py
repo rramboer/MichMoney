@@ -1,6 +1,7 @@
 """API Exceptions File."""
 
 import flask
+
 import michmoney
 
 
@@ -9,9 +10,7 @@ class InvalidUsage(Exception):
 
     status_code: int = 400
 
-    def __init__(
-        self, message: str, status_code: int = None, payload: dict = None
-    ) -> None:
+    def __init__(self, message: str, status_code: int = None, payload: dict = None) -> None:
         """Invalid usage init and payload creation."""
         Exception.__init__(self)
         self.message = str(message)

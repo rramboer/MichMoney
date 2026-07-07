@@ -1,57 +1,36 @@
 #!/bin/bash
-# This script sets up a virtual environment and installs necessary dependencies.
+# Bootstrap the development environment.
+#
+# Prerequisites (install these yourself; this script will not sudo anything):
+#   - uv    (https://docs.astral.sh/uv/)  -- Python environment + lockfile
+#   - node >= 20 with npm                 -- frontend build
 
-echo "Setting up Python development environment..."
-
-# Check if the "env" directory already exists
-if [ ! -d "env" ]; then
-    # Create a virtual environment
-    echo "Creating virtual environment..."
-    python3 -m venv env
-else
-    echo "Virtual environment already exists."
-fi
-
-# Exit immediately if a command exits with a non-zero status
 set -Eeuo pipefail
 
-# Print commands and their arguments as they are executed
-# set -x
-
-# Activate the virtual environment
-source env/bin/activate
-
-# Install dependencies
-echo "Installing dependencies..."
-pip install -r requirements.txt
-
-# Install the current directory as an editable package
-# pip install -e .
-
-# Clean up Python caches
-find . -type d -name "__pycache__" -not -path '*/env/*' -not -path '*/node_modules/*' -exec rm -r {} +
-
-echo "Python development environment setup successful and clean."
-
-echo "Installing Node and npm"
-
-if [ ! -d "/usr/bin/node" ]; then
-    echo "Node not installed, installing node."
-    sudo install node
-    npm install
-else
-    echo "Node already exists"
-    npm install
+missing=0
+if ! command -v uv >/dev/null 2>&1; then
+  echo "ERROR: uv is not installed. See https://docs.astral.sh/uv/getting-started/installation/"
+  missing=1
+fi
+if ! command -v node >/dev/null 2>&1; then
+  echo "ERROR: node is not installed. Install Node.js >= 20 (https://nodejs.org/)."
+  missing=1
+fi
+if [ "$missing" -ne 0 ]; then
+  exit 1
 fi
 
-echo "node and npm installed."
-echo "Installing SQLite3 Database"
+echo "Setting up Python environment with uv..."
+uv sync
 
-if [ ! -d "/user/bin/sqlite3 "]; then
-    echo "SQLite3 already exists"
-else
-    echo "SQLite3 not installed, installing SQLite3."
-    sudo apt-get install sqlite3
-fi
-echo "Create a database using the bin/db script."
-echo "Finished setup."
+echo "Installing Node dependencies..."
+npm ci
+
+echo "Building frontend assets..."
+npm run css
+npm run build
+
+echo "Creating the development database..."
+./bin/db create
+
+echo "Setup complete. Start the app with: ./bin/run dev"

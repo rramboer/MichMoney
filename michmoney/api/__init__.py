@@ -1,6 +1,7 @@
 """MichMoney API Init."""
 
 import flask
+
 import michmoney
 import michmoney.api.admin
 import michmoney.api.api_exceptions
@@ -8,7 +9,9 @@ import michmoney.api.auth
 import michmoney.api.optimize
 from michmoney.api.state import ApplicationState
 
-# state = ApplicationState()  # Preload global resources on startup
+# Preload global resources on startup so missing data files fail fast with a
+# clear error instead of surfacing lazily on the first /api/optimize/ request.
+state = ApplicationState()
 
 
 @michmoney.app.route("/api/", methods=["GET", "POST"])

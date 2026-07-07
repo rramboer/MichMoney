@@ -1,20 +1,21 @@
 """Route and code for earnings-analyzer page.
 
-GET /earnings-analyzer/"""
+GET /earnings-analyzer/
+"""
 
 import flask
+
 import michmoney
-from michmoney.views.accounts import is_logged_in
+from michmoney.views.accounts import login_required
 
 
 @michmoney.app.route("/earnings-analyzer/", methods=["GET"])
+@login_required
 def show_earnings():
-    """Display /eearnings-analyzer route."""
-    if is_logged_in() is False:
-        return flask.redirect(flask.redirect("show_login"))
+    """Display /earnings-analyzer route."""
     context = {
         "user": {
-            "is_authenticated": is_logged_in(),
+            "is_authenticated": True,
         },
     }
     return flask.render_template("earnings.html", **context)

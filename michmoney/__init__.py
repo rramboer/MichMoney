@@ -1,13 +1,14 @@
 """Initializer for michmoney module."""
+
 from flask import Flask
 
 app = Flask(__name__)
 
 app.config.from_object("michmoney.config")
 
-# app.config.from_envvar("MICHMONEY_SETTINGS", silent=True)
+# Optional per-deployment overrides, e.g. MICHMONEY_SETTINGS=/etc/michmoney.cfg
+app.config.from_envvar("MICHMONEY_SETTINGS", silent=True)
 
-import michmoney.api
-import michmoney.model
-import michmoney.views
-import michmoney.templates
+import michmoney.api  # noqa: E402,F401
+import michmoney.model  # noqa: E402,F401
+import michmoney.views  # noqa: E402,F401

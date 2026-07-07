@@ -1,20 +1,37 @@
-*.pyc
+# Python
 __pycache__/
-*.egg-info*
-dist/
+*.py[co]
+*.egg-info/
+.venv*/
+venv*/
 env/
-venv/
-venv3/
-.venv/
-.pytest_cache
-bundle.js
-*node_modules*
-*/var/*
-*~
-*.lock
-*.swp
-.vscode
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+dist/
+
+# Node
+node_modules/
+
+# Environment / secrets
+.env
+
+# Runtime state (recreate with ./bin/db create)
+var/
+*.sqlite3
+
+# Build outputs (npm run build / npm run css)
+michmoney/static/js/
+michmoney/static/css/output.css
+
+# Generated artifacts from offline scripts
+live_sentiment.html
+
+# Editors / OS
 .vscode/
-*.DS_Store
-earnings-edge/static/css/output.css
-bundle.js.map
+.idea/
+.DS_Store
+*.swp
+*~
