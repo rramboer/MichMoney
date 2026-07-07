@@ -1,19 +1,29 @@
-"""MichMoney development configuration."""
+"""MichMoney configuration.
 
+Values here are development defaults.  Production deployments MUST set the
+MICHMONEY_SECRET_KEY environment variable (see README "Configuration"); the
+fallback below is intentionally public and only suitable for local development.
+"""
+
+import os
 import pathlib
 
 # Root of this application, useful if it doesn't occupy an entire domain
-APPLICATION_ROOT = '/'
+APPLICATION_ROOT = "/"
 
-# Secret key for encrypting cookies
-SECRET_KEY = b'\xb9oc.\xd0em\x8e\xc3W\xfey\xd5\xf4/\x04\xccZ\x12?\xe4G\xc2\x96'
-SESSION_COOKIE_NAME = 'login'
+# Secret key for signing session cookies.
+# NOTE: the key previously hardcoded here was committed to a public repository
+# and must be considered compromised; never reuse it.  Set MICHMONEY_SECRET_KEY
+# in the environment for any real deployment.
+SECRET_KEY = os.environ.get("MICHMONEY_SECRET_KEY", "dev-only-insecure-key-set-MICHMONEY_SECRET_KEY")
+SESSION_COOKIE_NAME = "login"
 
-# File Upload to var/uploads/
-MICHMONEY_ROOT = pathlib.Path(__file__).resolve().parent.parent
-UPLOAD_FOLDER = MICHMONEY_ROOT/'var'/'uploads'
-ALLOWED_EXTENSIONS = set(['png', 'jpg', 'jpeg', 'gif'])
+# Reject request bodies larger than 16 MiB (Flask enforces this globally),
+# bounding memory use from oversized or malicious payloads.
 MAX_CONTENT_LENGTH = 16 * 1024 * 1024
 
-# Database file is var/insta485.sqlite3
-DATABASE_FILENAME = MICHMONEY_ROOT/'var'/'michmoney.sqlite3'
+# Root of the repository (parent of the michmoney package)
+MICHMONEY_ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+# Database file is var/michmoney.sqlite3
+DATABASE_FILENAME = MICHMONEY_ROOT / "var" / "michmoney.sqlite3"

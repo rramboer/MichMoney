@@ -3,11 +3,12 @@
 GET /login/
 """
 
-import michmoney
 from flask import render_template
 
+import michmoney
 
-@michmoney.app.route('/register/', methods=['GET'])
+
+@michmoney.app.route("/register/", methods=["GET"])
 def show_register():
     """Display /register route."""
     context = {}
